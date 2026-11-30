@@ -1,0 +1,48 @@
+/* Warm paper palette of the rivet-dev/website diagrams. */
+:root {
+	--ink: #1b1916;
+	--ink-soft: #56524a;
+	--ink-faint: #8a8578;
+	--paper: #ffffff;
+	--paper-mid: #f3f1ec;
+	--line: #e3dfd6;
+	--accent: #257de0;
+	--danger: #b42318;
+	color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--ink: #ecebe7;
+		--ink-soft: #b5b1a8;
+		--ink-faint: #8a8578;
+		--paper: #161513;
+		--paper-mid: #201f1c;
+		--line: #34322d;
+		--accent: #338ced;
+		--danger: #f97066;
+	}
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 system-ui, sans-serif; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.app { display: flex; flex-direction: column; gap: 20px; max-width: 760px; min-height: 100dvh; margin: 0 auto; padding: 28px 20px; }
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.header h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.subtitle { margin: -8px 0 0; color: var(--ink-soft); font-size: 13px; }
+.empty { flex: 1; color: var(--ink-faint); }
+
+.turns { flex: 1; display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.turn { white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn[data-role="user"] { align-self: flex-end; max-width: 80%; padding: 8px 14px; border-radius: 14px; background: var(--paper-mid); }
+.turn[data-role="assistant"] { padding: 2px 2px; }
+.pending { color: var(--ink-faint); }
+.error { margin: 0; color: var(--danger); }
+
+.composer { position: sticky; bottom: 16px; display: flex; gap: 8px; align-items: flex-end; padding: 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 6px 24px rgb(0 0 0 / 0.06); }
+.composer textarea { flex: 1; resize: none; border: 0; outline: 0; padding: 6px 8px; background: transparent; color: var(--ink); font: inherit; }
+button { font: inherit; cursor: pointer; border-radius: 10px; }
+.send { padding: 8px 16px; border: 0; background: var(--accent); color: #fff; font-weight: 600; }
+.clear { padding: 6px 12px; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); }
+.logo { image-rendering: pixelated; }

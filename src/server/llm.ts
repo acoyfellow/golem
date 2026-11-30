@@ -1,0 +1,142 @@
+// The `Llm` actor serves an OpenAI-compatible API from its raw HTTP handler.
+// Clients reach it through the Rivet gateway: <endpoint>/gateway/<actorId>/request/v1
+import { availableParallelism } from "node:os";
+import { Actor } from "@rivetkit/effect";
+import { Data, Effect, Queue, Semaphore, Stream } from "effect";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { type ChatHistoryItem, type ChatModelFunctions, LlamaChat } from "node-llama-cpp";
+import { Model } from "./model.ts";
+import { ChatCompletionRequest, encoder, modelsBody, type Result, toChatHistory, toFunctions, toServerSentEvents } from "./openai.ts";
+
+class GenerationError extends Data.TaggedError("GenerationError")<{ readonly cause: unknown }> {}
+
+/**
+ * Runs `work` with an abort signal. Interruption aborts it and then waits for it to settle, so
+ * whoever holds a lock around it keeps the lock until node-llama-cpp has really stopped.
+ */
+const untilSettled = <A>(work: (signal: AbortSignal) => Promise<A>) =>
+	Effect.callback<A, GenerationError>((resume) => {
+		const controller = new AbortController();
+		const promise = work(controller.signal);
+		promise.then(
+			(value) => resume(Effect.succeed(value)),
+			(cause) => resume(Effect.fail(new GenerationError({ cause }))),
+		);
+		return Effect.promise(() => {
+			controller.abort();
+			return promise.then(
+				() => undefined,
+				() => undefined,
+			);
+		});
+	});
+
+export const Llm = Actor.make("Llm");
+
+export const LlmLive = Llm.toLayer(
+	Effect.gen(function* () {
+		const model = yield* Model;
+
+		// One context per awake actor, released when it sleeps. node-llama-cpp defaults to one
+		// thread per math core, which is 1 on a 2-vCPU node and about 6x slower. An 8-bit KV cache
+		// halves its memory, which is what lets an 8k context fit next to the model in 2 GB.
+		const context = yield* Effect.acquireRelease(
+			Effect.promise(() =>
+				model.weights.createContext({
+					contextSize: model.contextSize,
+					threads: availableParallelism(),
+					experimentalKvCacheKeyType: "Q8_0",
+					experimentalKvCacheValueType: "Q8_0",
+				}),
+			),
+			(context) => Effect.promise(() => context.dispose()),
+		);
+		// Recurrent layers can't be rewound, so node-llama-cpp keeps checkpoints to restore from.
+		// Bound them: they live in RAM, and the node has little to spare.
+		const chat = new LlamaChat({
+			contextSequence: context.getSequence({ checkpoints: { max: 4, maxMemory: 64 * 1024 ** 2 } }),
+		});
+		const lock = yield* Semaphore.make(1);
+
+		/**
+		 * Keeps the evaluated tokens when the new prompt extends them, so an agent that resends its
+		 * growing conversation only pays for the new part. Anything else starts over, because
+		 * recurrent state cannot rewind to a shared prefix.
+		 */
+		const resetUnlessExtended = async (history: ChatHistoryItem[], functions: ChatModelFunctions | undefined) => {
+			const { contextText } = chat.chatWrapper.generateContextState({
+				chatHistory: history,
+				availableFunctions: functions,
+				documentFunctionParams: true,
+			});
+			const next = contextText.tokenize(model.weights.tokenizer);
+			const current = chat.sequence.contextTokens;
+			const extended = current.length <= next.length && current.every((token, i) => token === next[i]);
+			if (!extended) await chat.sequence.clearHistory();
+		};
+
+		/** Runs one generation at a time. `onText` receives the reply while it is generated. */
+		const generate = (request: ChatCompletionRequest, onText?: (text: string) => void) => {
+			const history = toChatHistory(request.messages);
+			const functions = toFunctions(request.tools);
+			// Qwen opens each reply with blank lines; drop them before the first visible text.
+			let isStarted = false;
+			const onTextChunk = (text: string) => {
+				const visible = isStarted ? text : text.trimStart();
+				if (visible === "") return;
+				isStarted = true;
+				onText?.(visible);
+			};
+			return lock.withPermit(
+				untilSettled(async (signal): Promise<Result> => {
+					await resetUnlessExtended(history, functions);
+					return chat.generateResponse(history, {
+						functions,
+						documentFunctionParams: true,
+						maxTokens: request.max_completion_tokens ?? request.max_tokens ?? model.maxTokens,
+						temperature: request.temperature ?? 0,
+						budgets: { thoughtTokens: 0 },
+						onTextChunk,
+						signal,
+					}).then((result) => ({ ...result, response: result.response.trimStart() }));
+				}),
+			);
+		};
+
+		const respond = (request: ChatCompletionRequest) => {
+			const encode = encoder(model.id);
+			if (!request.stream) return generate(request).pipe(Effect.flatMap((result) => HttpServerResponse.json(encode.body(result))));
+
+			const chunks = Stream.callback<object, GenerationError>((queue) =>
+				Effect.gen(function* () {
+					Queue.offerUnsafe(queue, encode.start);
+					const result = yield* generate(request, (text) => Queue.offerUnsafe(queue, encode.text(text)));
+					for (const chunk of encode.end(result)) Queue.offerUnsafe(queue, chunk);
+					yield* Queue.end(queue);
+				}),
+			);
+			return Effect.succeed(HttpServerResponse.stream(toServerSentEvents(chunks), { contentType: "text/event-stream" }));
+		};
+
+		return Llm.of(
+			{},
+			{
+				http: Effect.gen(function* () {
+					const request = yield* HttpServerRequest.HttpServerRequest;
+					const path = new URL(request.url, "http://actor").pathname;
+
+					if (request.method === "GET" && path === "/v1/models") return yield* HttpServerResponse.json(modelsBody(model.id));
+					if (request.method === "POST" && path === "/v1/chat/completions") {
+						return yield* respond(yield* HttpServerRequest.schemaBodyJson(ChatCompletionRequest));
+					}
+					return HttpServerResponse.empty({ status: 404 });
+				}).pipe(
+					Effect.catchTags({
+						SchemaError: (error) => HttpServerResponse.json({ error: { message: error.message } }, { status: 400 }),
+						GenerationError: () => HttpServerResponse.json({ error: { message: "Generation failed." } }, { status: 500 }),
+					}),
+				),
+			},
+		);
+	}),
+);

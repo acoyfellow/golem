@@ -1,0 +1,24 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      unkernel:
+        specifier: 0.3.0-261129-61519ce
+        version: 0.3.0-261129-61519ce
+
+packages:
+
+  unkernel@0.3.0-261129-61519ce:
+    resolution: {integrity: sha512-a/zp2+09KMecgKzp7pSuV+W1VxuP6TJ4SerorpFXug9fq5tc9Nd1xBPjT0cUVLTGmgB3qOzcTk1cjBhqYlHIew==}
+    engines: {node: '>=24'}
+    hasBin: true
+
+snapshots:
+
+  unkernel@0.3.0-261129-61519ce: {}

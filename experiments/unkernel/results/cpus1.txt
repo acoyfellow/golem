@@ -1,0 +1,30 @@
+[host 0.48s] booted (cpus=1, mem=2048MiB, jit=true)
+[host 0.61s] $ uname -a; nproc; free -m | head -2  (0.13s, exit 0)
+Linux unkernel 7.3.4+ #2280c7f37e05 Sun Nov 29 14:29:39 UTC 2026 aarch64 Linux
+1
+              total        used        free      shared  buff/cache   available
+Mem:           2006           8        1994           2           4        1986
+[host 0.62s] $ grep -q community /etc/apk/repositories || sed -n 's/main$/community/p' /etc/apk/repositories >> /etc/apk/repositories; cat /etc/apk/repositories  (0.01s, exit 0)
+https://dl-cdn.alpinelinux.org/alpine/v3.24/main
+https://dl-cdn.alpinelinux.org/alpine/v3.24/community
+[host 129.93s] $ apk update -q && apk add -q llama.cpp llama.cpp-cpu 2>&1 | tail -5; ls /usr/bin | grep -i llama  (129.31s, exit 0)
+llama
+llama-bench
+llama-cli
+llama-debug-template-parser
+llama-results
+llama-simple-chat
+llama-template-analysis
+llama-tts
+[host 129.94s] $ ls -la /models/SmolLM2-135M-Instruct-Q4_K_M.gguf  (0.01s, exit 0)
+-rw-r--r--    1 user     user     105454432 Nov 30 00:18 /models/SmolLM2-135M-Instruct-Q4_K_M.gguf
+[host 149.77s] $ llama-bench -m /models/SmolLM2-135M-Instruct-Q4_K_M.gguf -t 1 -p 32 -n 16 -r 1 2>&1 | tail -8  (19.83s, exit 0)
+load_backend: loaded RPC backend from /usr/lib/llama.cpp/libggml-rpc.so
+load_backend: loaded CPU backend from /usr/lib/llama.cpp/libggml-cpu-armv8.0_1.so
+| model                          |       size |     params | backend    | threads |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | ------: | --------------: | -------------------: |
+| llama 256M Q4_K - Medium       |  98.87 MiB |   134.52 M | BLAS       |       1 |            pp32 |          6.88 ± 0.00 |
+| llama 256M Q4_K - Medium       |  98.87 MiB |   134.52 M | BLAS       |       1 |            tg16 |          1.97 ± 0.00 |
+
+build: 3b3da01dc21dc68e958efb898ab739c65ed08ca2 (9564)
+[host 149.78s] done

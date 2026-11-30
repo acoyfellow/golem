@@ -1,0 +1,16 @@
+node_modules/
+models/
+.env*
+!.env.example
+.rivet/
+.rivetkit/
+.DS_Store
+
+# cf4b experiment: weights, third-party clone and generated files (see experiments/cf4b/NOTES.md)
+experiments/cf4b/model/
+experiments/cf4b/hf/
+experiments/cf4b/out/
+experiments/cf4b/llama.cpp/
+experiments/cf4b/*.gguf
+experiments/cf4b/calibration.txt
+dist/
