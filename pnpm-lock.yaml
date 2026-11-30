@@ -17,6 +17,9 @@ importers:
       effect:
         specifier: 4.1.7
         version: 4.1.7
+      libfx:
+        specifier: 0.0.18
+        version: 0.0.18
       node-llama-cpp:
         specifier: 3.22.4
         version: 3.22.4(typescript@7.0.2)
@@ -130,6 +133,32 @@ packages:
 
   '@kwsites/promise-deferred@1.1.1':
     resolution: {integrity: sha512-GaHYm+c0O9MjZRu0ongGBRbinu8gVAMd2UZjji6jVmqKtZluZnptXGWhz1E8j8D2HJ3f/yMxKAUC0b+57wncIw==}
+
+  '@libfx/libfx-darwin-arm64@0.0.18':
+    resolution: {integrity: sha512-/kceXY20WGPyjWHbQoh8+N6/MwilgwTVtlbegwXc2cSWh7IjxfVsRrIWLhapo9kV/9WuVqJEuofLZ6AC+azSgw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@libfx/libfx-darwin-x64@0.0.18':
+    resolution: {integrity: sha512-njuj4WPry2XGr4QjQ0IFDhIvlpr+AE7FiHDz4GmKIskZcQr2XuY0Akn15Gg8gkSUs23dksP02uAIMPUTgVSeOg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [darwin]
+
+  '@libfx/libfx-linux-arm64-gnu@0.0.18':
+    resolution: {integrity: sha512-pmnrxPecH1ZQ+SlIBPWqiwvRBvvaIifGjWJUMivjK5zO5NykVm9Dpxvcq+wiIOBxq8ELlOHeus2AP8Erp2GV1Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@libfx/libfx-linux-x64-gnu@0.0.18':
+    resolution: {integrity: sha512-juIjPE2K1mhh8Zliehqah4dSyAJfVuvv/zj0y3yYDwVTyiW3kP7aJsVkv4Ink9yCpaqI84XEDfUFHWQyZfFzJg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
 
   '@node-llama-cpp/linux-riscv64@3.22.4':
     resolution: {integrity: sha512-X37jMqjF7q7m+WyTtMekEeKfulFB8HNjcKN/Vm6AsNGNrB92W/6angB/98xkG7BUBQYro1qp5H0AICevUljOKA==}
@@ -1090,6 +1119,10 @@ packages:
   jsonfile@6.2.1:
     resolution: {integrity: sha512-zwOTdL3rFQ/lRdBnntKVOX6k5cKJwEc1HdilT71BWEu7J41gXIB2MRp+vxduPSwZJPWBxEzv4yH1wYLJGUHX4Q==}
 
+  libfx@0.0.18:
+    resolution: {integrity: sha512-MH00vjVF1pqxcPzop/ZezSkIMENaLtHy8LCGJN7btsoTWW+OlzNXw1zm0aNJ6vRJBXfJ9x5D42GYhGUGbXdp2g==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+
   lifecycle-utils@2.1.0:
     resolution: {integrity: sha512-AnrXnE2/OF9PHCyFg0RSqsnQTzV991XaZA/buhFDoc58xU7rhSCDgCz/09Lqpsn4MpoPHt7TRAXV1kWZypFVsA==}
 
@@ -1752,6 +1785,18 @@ snapshots:
 
   '@kwsites/promise-deferred@1.1.1': {}
 
+  '@libfx/libfx-darwin-arm64@0.0.18':
+    optional: true
+
+  '@libfx/libfx-darwin-x64@0.0.18':
+    optional: true
+
+  '@libfx/libfx-linux-arm64-gnu@0.0.18':
+    optional: true
+
+  '@libfx/libfx-linux-x64-gnu@0.0.18':
+    optional: true
+
   '@node-llama-cpp/linux-riscv64@3.22.4':
     optional: true
 
@@ -2393,6 +2438,13 @@ snapshots:
       universalify: 2.0.1
     optionalDependencies:
       graceful-fs: 4.2.12
+
+  libfx@0.0.18:
+    optionalDependencies:
+      '@libfx/libfx-darwin-arm64': 0.0.18
+      '@libfx/libfx-darwin-x64': 0.0.18
+      '@libfx/libfx-linux-arm64-gnu': 0.0.18
+      '@libfx/libfx-linux-x64-gnu': 0.0.18
 
   lifecycle-utils@2.1.0: {}
 

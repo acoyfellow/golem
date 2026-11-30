@@ -214,7 +214,10 @@ export const modelsBody = (model: string) => ({ object: "list", data: [{ id: mod
  */
 export const toServerSentEvents = <E>(chunks: Stream.Stream<object, E>) =>
 	chunks.pipe(
-		Stream.catchCause((cause) => Stream.succeed({ error: { message: Cause.pretty(cause).split("\n")[0] } })),
+		Stream.catchCause((cause) => {
+			const error = Cause.squash(cause);
+			return Stream.succeed({ error: { message: error instanceof Error ? error.message : "Generation failed." } });
+		}),
 		Stream.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`),
 		Stream.concat(Stream.make("data: [DONE]\n\n")),
 		Stream.merge(Stream.tick("15 seconds").pipe(Stream.map(() => ": keepalive\n\n")), { haltStrategy: "left" }),

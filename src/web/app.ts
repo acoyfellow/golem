@@ -1,23 +1,30 @@
-import { Command, UiSchema } from "@effect/ui";
+import { Command, Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { Schema, Stream } from "effect";
-import { completion, Turn } from "../client.ts";
+import { Effect, Schema, Stream } from "effect";
+import { createFxAgent, type FxAgent, supportsJspi } from "libfx/browser";
+import { agentOptions, FxError, reply } from "../fx.ts";
 
 // MODEL
+
+const Turn = Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String });
+type Turn = typeof Turn.Type;
 
 const Model = Schema.Struct({
 	draft: Schema.String,
 	turns: Schema.Array(Turn),
 	isStreaming: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
+	/** The model and its lab, once fx is connected. */
+	modelName: Schema.NullOr(Schema.String),
 });
 type Model = typeof Model.Type;
 
-const initialModel: Model = { draft: "", turns: [], isStreaming: false, error: null };
+const initialModel: Model = { draft: "", turns: [], isStreaming: false, error: null, modelName: null };
 
 // MESSAGE
 
 export const Message = UiSchema.TaggedEnum({
+	Connected: { modelName: Schema.String },
 	ChangedDraft: { value: Schema.String },
 	SubmittedDraft: {},
 	ClickedNewChat: {},
@@ -29,14 +36,55 @@ export type Message = typeof Message.Type;
 
 // COMMAND
 
-/** Streams the reply to `turns`. A new run interrupts the one before it. */
-const Complete = Command.make("Complete", { args: { turns: Schema.Array(Turn) }, stream: true, mode: "switch" }, ({ turns }) =>
-	// The app server's `/v1` proxy, so the page needs no key.
-	completion({ baseURL: "/v1" }, turns).pipe(
+/** The chat's fx agent. It keeps the conversation, so a new chat closes it and starts another. */
+interface Golem {
+	readonly agent: FxAgent;
+	readonly modelName: string;
+}
+let golem: Promise<Golem> | undefined;
+
+const connect = async (): Promise<Golem> => {
+	if (!supportsJspi()) throw new Error("fx needs WebAssembly JSPI. Use Chrome or Edge 137 or newer.");
+	const response = await fetch("/token", { method: "POST" });
+	if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+	const { model, modelName, contextSize, maxTokens } = await response.json();
+	// The page calls the app server's `/v1` proxy, so it needs no key.
+	const agent = createFxAgent(agentOptions({ model, modelName, contextSize, maxTokens, baseURL: `${location.origin}/v1` }));
+	return { agent, modelName };
+};
+
+const currentGolem = Effect.tryPromise({
+	try: () => (golem ??= connect()),
+	catch: (cause) => {
+		golem = undefined;
+		return new FxError({ message: cause instanceof Error ? cause.message : String(cause) });
+	},
+});
+
+/** Connects fx when the page opens, so the header can name the model. */
+const Connect = Command.make("Connect", { args: {} }, () =>
+	currentGolem.pipe(
+		Effect.map(({ modelName }) => Message.Connected({ modelName })),
+		Effect.catchTag("FxError", (error) => Effect.succeed(Message.Failed({ error: error.message }))),
+	),
+);
+
+/** Streams fx's reply to `prompt`. A new run interrupts the one before it. */
+const Ask = Command.make("Ask", { args: { prompt: Schema.String }, stream: true, mode: "switch" }, ({ prompt }) =>
+	Stream.unwrap(Effect.map(currentGolem, ({ agent }) => reply(agent, prompt))).pipe(
 		Stream.map((text) => Message.ReceivedText({ text })),
 		Stream.concat(Stream.succeed(Message.Finished())),
 		Stream.catch((error) => Stream.succeed(Message.Failed({ error: error.message }))),
 	),
+);
+
+/** Closes the chat's fx agent, so the next prompt starts a new conversation. */
+const CloseAgent = Command.make("CloseAgent", { args: {} }, () =>
+	Effect.promise(async () => {
+		const closing = golem;
+		golem = undefined;
+		await (await closing)?.agent.close();
+	}).pipe(Effect.as(Component.noop)),
 );
 
 // UPDATE
@@ -46,21 +94,30 @@ const withReply = (model: Model, update: (reply: string) => string): Model => ({
 	turns: model.turns.map((turn, index) => (index === model.turns.length - 1 ? { ...turn, text: update(turn.text) } : turn)),
 });
 
-const update = (model: Model, message: Message): { readonly model: Model; readonly commands?: ReadonlyArray<Command.Command<Message>> } => {
+type Commands = ReadonlyArray<Command.Command<Message | Component.Noop>>;
+
+const update = (model: Model, message: Message): { readonly model: Model; readonly commands?: Commands } => {
 	switch (message._tag) {
+		case "Connected":
+			return { model: { ...model, modelName: message.modelName } };
 		case "ChangedDraft":
 			return { model: { ...model, draft: message.value } };
 		case "SubmittedDraft": {
 			const text = model.draft.trim();
 			if (text === "" || model.isStreaming) return { model };
-			const turns = [...model.turns, { role: "user" as const, text }];
 			return {
-				model: { ...model, draft: "", error: null, isStreaming: true, turns: [...turns, { role: "assistant", text: "" }] },
-				commands: [Complete.make({ turns })],
+				model: {
+					...model,
+					draft: "",
+					error: null,
+					isStreaming: true,
+					turns: [...model.turns, { role: "user", text }, { role: "assistant", text: "" }],
+				},
+				commands: [Ask.make({ prompt: text })],
 			};
 		}
 		case "ClickedNewChat":
-			return { model: initialModel, commands: [Command.interrupt(Complete)] };
+			return { model: { ...initialModel, modelName: model.modelName }, commands: [Command.interrupt(Ask), CloseAgent.make()] };
 		case "ReceivedText":
 			return { model: withReply(model, (reply) => reply + message.text) };
 		case "Finished":
@@ -94,7 +151,13 @@ const view = (h: H, model: Model) =>
 			),
 			h.button.attrs({ type: "button" }).on("click", Message.ClickedNewChat()).class("clear").children("New chat"),
 		),
-		h.p.class("subtitle").children("A language model that lives inside a Rivet Actor, on a free-tier node."),
+		h.p
+			.class("subtitle")
+			.children(
+				model.modelName === null
+					? "Connecting…"
+					: `${model.modelName} · inside a Rivet Actor on Rivet Cloud · talking through fx`,
+			),
 		model.turns.length === 0
 			? h.p.class("empty").children("Ask anything. The model runs on the node's CPU, so replies come at a few words a second.")
 			: h.ol.class("turns").children(...model.turns.map((turn, index) => TurnView(h, turn, index, model.isStreaming))),
@@ -125,7 +188,7 @@ export const App = Html.component({
 	message: Message,
 	restore: false,
 }).make({
-	init: ($) => $.set(initialModel),
+	init: ($) => $.set(initialModel).run(Connect.make()),
 	update: ($, message) => {
 		const { model, commands = [] } = update($.model, message);
 		return $.set(model).run(...commands);

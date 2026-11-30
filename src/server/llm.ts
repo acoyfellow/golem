@@ -9,6 +9,15 @@ import { Model } from "./model.ts";
 import { ChatCompletionRequest, encoder, modelsBody, type Result, toChatHistory, toFunctions, toServerSentEvents } from "./openai.ts";
 
 class GenerationError extends Data.TaggedError("GenerationError")<{ readonly cause: unknown }> {}
+class Busy extends Data.TaggedError("Busy")<{ readonly message: string }> {}
+class PromptTooLong extends Data.TaggedError("PromptTooLong")<{ readonly message: string }> {}
+
+const busy = () => new Busy({ message: "Golem is busy. Try again in a minute." })
+
+/** A request that has not finished this long after it arrived, waiting or running, is dropped. */
+const REQUEST_DEADLINE = "5 minutes";
+/** Requests waiting or running at once. More are refused, so a burst can't pile up behind the model. */
+const MAX_PENDING = 10;
 
 /**
  * Runs `work` with an abort signal. Interruption aborts it and then waits for it to settle, so
@@ -61,9 +70,9 @@ export const LlmLive = Llm.toLayer(
 		/**
 		 * Keeps the evaluated tokens when the new prompt extends them, so an agent that resends its
 		 * growing conversation only pays for the new part. Anything else starts over, because
-		 * recurrent state cannot rewind to a shared prefix.
+		 * recurrent state cannot rewind to a shared prefix. Returns how many prompt tokens are left to read.
 		 */
-		const resetUnlessExtended = async (history: ChatHistoryItem[], functions: ChatModelFunctions | undefined) => {
+		const prepareSequence = async (history: ChatHistoryItem[], functions: ChatModelFunctions | undefined) => {
 			const { contextText } = chat.chatWrapper.generateContextState({
 				chatHistory: history,
 				availableFunctions: functions,
@@ -71,9 +80,22 @@ export const LlmLive = Llm.toLayer(
 			});
 			const next = contextText.tokenize(model.weights.tokenizer);
 			const current = chat.sequence.contextTokens;
-			const extended = current.length <= next.length && current.every((token, i) => token === next[i]);
-			if (!extended) await chat.sequence.clearHistory();
+			if (current.length <= next.length && current.every((token, i) => token === next[i])) return next.length - current.length;
+			await chat.sequence.clearHistory();
+			return next.length;
 		};
+
+		/** Admits a request: refused when too many are pending, dropped after the deadline. */
+		let pending = 0;
+		const admit = <A, E>(work: Effect.Effect<A, E>) =>
+			Effect.suspend(() => {
+				if (pending >= MAX_PENDING) return Effect.fail(busy());
+				pending++;
+				return work.pipe(
+					Effect.timeoutOrElse({ duration: REQUEST_DEADLINE, orElse: () => Effect.fail(busy()) }),
+					Effect.ensuring(Effect.sync(() => pending--)),
+				);
+			});
 
 		/** Runs one generation at a time. `onText` receives the reply while it is generated. */
 		const generate = (request: ChatCompletionRequest, onText?: (text: string) => void) => {
@@ -87,27 +109,37 @@ export const LlmLive = Llm.toLayer(
 				isStarted = true;
 				onText?.(visible);
 			};
-			return lock.withPermit(
-				untilSettled(async (signal): Promise<Result> => {
-					await resetUnlessExtended(history, functions);
-					return chat.generateResponse(history, {
-						functions,
-						documentFunctionParams: true,
-						maxTokens: request.max_completion_tokens ?? request.max_tokens ?? model.maxTokens,
-						temperature: request.temperature ?? 0,
-						budgets: { thoughtTokens: 0 },
-						onTextChunk,
-						signal,
-					}).then((result) => ({ ...result, response: result.response.trimStart() }));
-				}),
-			);
+
+			const run = Effect.gen(function* () {
+				const promptTokens = yield* Effect.promise(() => prepareSequence(history, functions));
+				if (promptTokens > model.maxPromptTokens) {
+					return yield* new PromptTooLong({
+						message: `The prompt needs ${promptTokens} new tokens; this node reads at most ${model.maxPromptTokens} per request.`,
+					});
+				}
+				return yield* untilSettled(
+					async (signal): Promise<Result> =>
+						chat
+							.generateResponse(history, {
+								functions,
+								documentFunctionParams: true,
+								maxTokens: request.max_completion_tokens ?? request.max_tokens ?? model.maxTokens,
+								temperature: request.temperature ?? 0,
+								budgets: { thoughtTokens: 0 },
+								onTextChunk,
+								signal,
+							})
+							.then((result) => ({ ...result, response: result.response.trimStart() })),
+				);
+			});
+			return admit(lock.withPermit(run));
 		};
 
 		const respond = (request: ChatCompletionRequest) => {
 			const encode = encoder(model.id);
 			if (!request.stream) return generate(request).pipe(Effect.flatMap((result) => HttpServerResponse.json(encode.body(result))));
 
-			const chunks = Stream.callback<object, GenerationError>((queue) =>
+			const chunks = Stream.callback<object, GenerationError | Busy | PromptTooLong>((queue) =>
 				Effect.gen(function* () {
 					Queue.offerUnsafe(queue, encode.start);
 					const result = yield* generate(request, (text) => Queue.offerUnsafe(queue, encode.text(text)));
@@ -134,6 +166,8 @@ export const LlmLive = Llm.toLayer(
 					Effect.catchTags({
 						SchemaError: (error) => HttpServerResponse.json({ error: { message: error.message } }, { status: 400 }),
 						GenerationError: () => HttpServerResponse.json({ error: { message: "Generation failed." } }, { status: 500 }),
+						Busy: ({ message }) => HttpServerResponse.json({ error: { message } }, { status: 503, headers: { "retry-after": "60" } }),
+						PromptTooLong: ({ message }) => HttpServerResponse.json({ error: { message } }, { status: 413 }),
 					}),
 				),
 			},

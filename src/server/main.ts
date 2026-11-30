@@ -25,6 +25,7 @@ const Routes = HttpRouter.use(
 				const { token, expiresAt } = yield* llm.issueToken({ expiresIn: 3600 });
 				return yield* HttpServerResponse.json({
 					model: model.id,
+					modelName: model.name,
 					baseURL: `${endpoint}/gateway/${actorId}/request/v1`,
 					apiKey: token,
 					expiresAt,
@@ -55,7 +56,7 @@ const Routes = HttpRouter.use(
 );
 
 /** The web app, built into `dist/web` by `pnpm build`. */
-const WebApp = HttpStaticServer.layer({ root: "dist/web", spa: true });
+const WebApp = HttpStaticServer.layer({ root: "dist/web", spa: true, mimeTypes: { wasm: "application/wasm" } });
 
 // Signs in as admin to resolve actors and issue scoped tokens. Don't use `getGatewayUrl` on this
 // client: it embeds the client's own token in the URL.

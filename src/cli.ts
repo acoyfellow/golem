@@ -1,86 +1,72 @@
-// The Golem CLI: chat with the model, or ask it one question.
-//   pnpm golem chat [--url https://<cluster>.onrivet.dev]
-//   pnpm golem ask "Why is pi irrational?"
-import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Config, Data, Effect, Schema, Stream, Terminal } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
-import { completion, type Endpoint, type Turn } from "./client.ts";
+// A barebones terminal client for Golem.
+//   pnpm golem                              chat
+//   pnpm golem "Why is pi irrational?"      ask once
+// Set LLM_ACTOR_URL to use a deployed Golem (default http://localhost:8080).
+import { createInterface } from "node:readline";
 
-class ConnectError extends Data.TaggedError("ConnectError")<{ readonly message: string }> {}
+interface Message {
+	role: "user" | "assistant";
+	content: string;
+}
 
-const url = Flag.String("url").pipe(
-	Flag.withDescription("The app's URL. Defaults to LLM_ACTOR_URL, then http://localhost:8080."),
-	Flag.withFallbackConfig(Config.String("LLM_ACTOR_URL")),
-	Flag.withDefault("http://localhost:8080"),
-);
+const url = process.env.LLM_ACTOR_URL ?? "http://localhost:8080";
 
-const Connection = Schema.Struct({ baseURL: Schema.String, apiKey: Schema.String });
+const token = await fetch(`${url}/token`, { method: "POST" }).catch(() => undefined);
+if (!token?.ok) {
+	console.error(`Could not get a key from ${url}/token.`);
+	process.exit(1);
+}
+const { baseURL, apiKey, modelName } = (await token.json()) as { baseURL: string; apiKey: string; modelName: string };
 
-/** Gets the API's `baseURL` and a one-hour key scoped to the model's actor. */
-const connect = (url: string) =>
-	Effect.tryPromise({
-		try: async (signal) => {
-			const response = await fetch(`${url}/token`, { method: "POST", signal });
-			if (!response.ok) throw new Error(String(response.status));
-			return response.json();
-		},
-		catch: () => new ConnectError({ message: `Could not get a key from ${url}/token.` }),
-	}).pipe(
-		Effect.flatMap(Schema.decodeUnknownEffect(Connection)),
-		Effect.mapError((error) => (error instanceof ConnectError ? error : new ConnectError({ message: `${url}/token sent an unexpected answer.` }))),
-	);
-
-/** Prints a reply while it streams and returns its text. */
-const reply = (endpoint: Endpoint, turns: ReadonlyArray<Turn>) =>
-	Effect.gen(function* () {
-		const terminal = yield* Terminal.Terminal;
-		const text = yield* completion(endpoint, turns).pipe(
-			Stream.tap((chunk) => terminal.display(chunk)),
-			Stream.runFold(
-				() => "",
-				(text, chunk) => text + chunk,
-			),
-		);
-		yield* terminal.display("\n");
-		return text;
+/** Streams the reply to `messages` to stdout and returns it. */
+async function reply(messages: ReadonlyArray<Message>): Promise<string> {
+	const response = await fetch(`${baseURL}/chat/completions`, {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+		body: JSON.stringify({ stream: true, messages }),
 	});
+	if (!response.ok || response.body === null) throw new Error(`The model answered ${response.status}.`);
 
-const printError = (error: { readonly message: string }) =>
-	Effect.gen(function* () {
-		const terminal = yield* Terminal.Terminal;
-		yield* terminal.display(`\nError: ${error.message}\n`);
-	});
-
-const ask = Command.make("ask", { url, prompt: Argument.String("prompt") }, ({ url, prompt }) =>
-	Effect.gen(function* () {
-		const endpoint = yield* connect(url);
-		yield* reply(endpoint, [{ role: "user", text: prompt }]);
-	}).pipe(Effect.catchTags({ ConnectError: printError, CompletionError: printError })),
-).pipe(Command.withDescription("Ask the model one question."));
-
-const chat = Command.make("chat", { url }, ({ url }) =>
-	Effect.gen(function* () {
-		const terminal = yield* Terminal.Terminal;
-		const endpoint = yield* connect(url);
-		yield* terminal.display(`Connected to ${url}. Ctrl+D quits.\n`);
-
-		let turns: ReadonlyArray<Turn> = [];
-		while (true) {
-			yield* terminal.display("\n› ");
-			const prompt = (yield* terminal.readLine).trim();
-			if (prompt === "") continue;
-			const asked = [...turns, { role: "user" as const, text: prompt }];
-			const text = yield* reply(endpoint, asked).pipe(
-				Effect.catchTag("CompletionError", (error) => printError(error).pipe(Effect.as(null))),
-			);
-			if (text !== null) turns = [...asked, { role: "assistant", text }];
+	let text = "";
+	let pending = "";
+	for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+		const lines = (pending + chunk).split("\n");
+		pending = lines.pop() ?? "";
+		for (const line of lines) {
+			if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+			const event = JSON.parse(line.slice("data: ".length));
+			if (event.error) throw new Error(event.error.message);
+			const delta: string = event.choices?.[0]?.delta?.content ?? "";
+			process.stdout.write(delta);
+			text += delta;
 		}
-	}).pipe(Effect.catchTags({ ConnectError: printError, QuitError: () => Effect.void })),
-).pipe(Command.withDescription("Chat with the model. The conversation lasts until you quit."));
+	}
+	process.stdout.write("\n");
+	return text;
+}
 
-const cli = Command.make("golem").pipe(
-	Command.withDescription("Talk to Golem, a language model that lives inside a Rivet Actor."),
-	Command.withSubcommands([chat, ask]),
-);
+const question = process.argv.slice(2).join(" ");
+if (question !== "") {
+	await reply([{ role: "user", content: question }]);
+	process.exit(0);
+}
 
-Command.run(cli, { version: "0.1.0" }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+console.log(`Golem · ${modelName} · ${url}. Ctrl+D quits.`);
+const messages: Message[] = [];
+const input = createInterface({ input: process.stdin, output: process.stdout, prompt: "\n› " });
+let isClosed = false;
+input.on("close", () => (isClosed = true));
+input.prompt();
+for await (const line of input) {
+	const content = line.trim();
+	if (content !== "") {
+		messages.push({ role: "user", content });
+		try {
+			messages.push({ role: "assistant", content: await reply(messages) });
+		} catch (error) {
+			messages.pop();
+			console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+	if (!isClosed) input.prompt();
+}

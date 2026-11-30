@@ -25,6 +25,7 @@ COPY --from=web /app/dist/web ./dist/web
 # image stays small. Set MODEL and MODEL_ID on the pool to change it.
 ENV MODEL=hf:unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q4_K_M.gguf \
 	MODEL_ID=qwen3.5-0.8b \
+	MODEL_NAME="Qwen3.5 0.8B by Qwen" \
 	CONTEXT_SIZE=8192 \
 	NODE_ENV=production
 CMD ["node", "src/server/main.ts"]
