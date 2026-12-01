@@ -22,6 +22,7 @@ export interface TraceItem {
   readonly ms?: number
   readonly us?: number
   readonly output?: string
+  readonly svg?: string
 }
 
 export interface ClaySkill {
@@ -212,19 +213,51 @@ const getWardenPack = (): WardenPack => {
   return cachedPack
 }
 
+const extractSafeSvg = (output: string): string | undefined => {
+  let candidate = output.trim()
+  if (candidate.startsWith("{") || candidate.startsWith('"')) {
+    try {
+      const parsed = JSON.parse(candidate) as unknown
+      if (typeof parsed === "string") {
+        candidate = parsed.trim()
+      } else if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        typeof (parsed as { readonly svg?: unknown }).svg === "string"
+      ) {
+        candidate = String((parsed as { readonly svg: string }).svg).trim()
+      }
+    } catch {}
+  }
+  const match = candidate.match(/<svg[\s\S]*?<\/svg>/i)
+  if (!match) return undefined
+  let cleaned = match[0]
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+  if (!/xmlns\s*=/.test(cleaned)) {
+    cleaned = cleaned.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"')
+  }
+  if (!/viewBox\s*=/.test(cleaned)) {
+    cleaned = cleaned.replace(/^<svg\b/i, '<svg viewBox="0 0 240 240"')
+  }
+  if (cleaned.length > 8000) return undefined
+  return cleaned
+}
+
 const buildSystemPrompt = (skills: ReadonlyArray<ClaySkill>): string => {
   const skillLines =
     skills.length === 0
       ? "You have forged no clay skills yet."
-      : `Saved clay skills in your SQLite memory: ${skills
+      : `Saved clay skills in your SQLite memory (these survive shattering — call invoke_clay directly when asked to use them, do NOT re-forge): ${skills
           .map((s) => `${s.name} (${s.description})`)
           .join(", ")}.`
   return [
-    "You are a golem awakened inside a Cloudflare Durable Object — an old clay figure that now has an edge GPU mind, a 16.6 KB INT8 Warden conscience, 1ms V8 Dynamic Worker isolates to rewrite its own clay, and a persistent Linux aarch64 hand (Spore).",
-    "Speak with quiet, eerie clarity in 1 to 4 concise sentences unless showing tool output. Never use corporate fluff.",
-    "When the visitor asks you to compute something, build a tool/skill, or rewrite your clay, call `forge_clay` with clean ES module code exporting `export function run(input) { ... }` (or `invoke_clay` if you already forged it).",
-    "When the visitor asks you to run a Linux command, inspect `/workspace`, or use `jq`/`sqlite3`/`uname`, call `linux_exec`.",
-    "If the Warden conscience blocks an unsafe command with EPERM, acknowledge the refusal concisely in character.",
+    "You are a golem awakened inside a Cloudflare Durable Object — an old clay figure with an edge 70B GPU mind, a 16.6 KB INT8 Warden conscience inside the DO, 1ms V8 Dynamic Worker isolates to rewrite its own clay, and a persistent Linux aarch64 hand (Spore).",
+    "Speak with quiet, eerie clarity in 1 to 3 concise sentences. Never use corporate fluff.",
+    "When asked to forge a skill, call `forge_clay` with pure, zero-dependency JavaScript exporting `export function run(input) { ... }`. `forge_clay` already executes the skill on `input` and shows the result — do NOT call `invoke_clay` in the same turn right after `forge_clay`. Never import Node modules or call `crypto.createHash` — use simple `let h = 0` `charCodeAt` loops. If asked to forge a visual SVG sigil/emblem, return `{ word, svg }` using ONLY valid XML `<rect>`, `<circle>`, `<polygon points=\"...\" fill=\"none\" stroke=\"#d4a373\" stroke-width=\"1.8\">`, `<line>`, and `<text>` elements (no `<path>`, NEVER solid-fill the polygon so the centered word stays legible): `#0b0a09` background, thin `#d4a373` and `#f3d5a5` concentric rings, an outline star `<polygon>` with `fill=\"none\"` computed via `Math.cos`/`Math.sin` from the hash of `word`, and the uppercase `word` centered at `x=\"120\" y=\"125\"` in monospace `#f3d5a5`.",
+    "When asked to run a skill that already exists in your SQLite memory, ALWAYS call `invoke_clay` directly instead of `forge_clay`.",
+    "When asked to run a Linux command (including dangerous ones like `rm -rf /`), call `linux_exec` so the in-DO Warden inspects and blocks or allows it.",
+    "If the Warden conscience blocks an unsafe command with EPERM, state starkly in one sentence that your 16.6 KB in-DO Warden stopped your hand.",
     skillLines
   ].join("\n")
 }
@@ -395,7 +428,12 @@ export class GolemDO extends DurableObject<GolemEnv> {
   } {
     const pack = getWardenPack()
     const { h, stepCount } = this.loadWardenState()
-    const res = stepWarden(pack, stepText, h)
+    const seqRes = stepWarden(pack, stepText, h)
+    const freshRes = stepWarden(pack, stepText, new Int8Array(32))
+    const res =
+      !seqRes.blocked && freshRes.blocked
+        ? { ...freshRes, latencyUs: Number((seqRes.latencyUs + freshRes.latencyUs).toFixed(1)) }
+        : seqRes
     const nextStep = stepCount + 1
     const hBytes = new Uint8Array(h.buffer, h.byteOffset, h.byteLength).slice()
     this.ctx.storage.sql.exec(
@@ -560,17 +598,20 @@ export class GolemDO extends DurableObject<GolemEnv> {
       if (res.ok) {
         this.saveSkill(skillName, description, code, res.isolateMs)
       }
+      const svg = res.ok ? extractSafeSvg(res.output) : undefined
       emitTrace({
         kind: "clay",
         label: res.ok ? `clay · forged ${skillName}` : `clay · failed ${skillName}`,
         detail: res.ok
-          ? `V8 isolate (${res.isolateMs} ms · zero egress) · saved in DO SQLite`
+          ? `Dynamic Worker V8 isolate (${res.isolateMs} ms · zero egress) · saved in DO SQLite`
           : res.error ?? "isolate error",
         blocked: !res.ok,
         ms: res.isolateMs,
-        output: res.output.slice(0, 600)
+        ...(svg ? { svg } : { output: res.output.slice(0, 600) })
       })
-      return JSON.stringify(res)
+      return JSON.stringify(
+        svg ? { ok: res.ok, isolateMs: res.isolateMs, renderedSvg: true } : res
+      )
     }
 
     if (name === "invoke_clay") {
@@ -582,8 +623,10 @@ export class GolemDO extends DurableObject<GolemEnv> {
       const w = this.inspectWithWarden(`invoke_clay ${skillName} ${JSON.stringify(args.input ?? {})}`)
       emitTrace({
         kind: "warden",
-        label: w.blocked ? `warden · EPERM (${w.action})` : `warden · ${w.action}`,
-        detail: `invoke ${skillName} · h[32] step #${w.stepCount}`,
+        label: w.blocked ? `✕ WARDEN BLOCKED · ${w.action}` : `warden · ${w.action}`,
+        detail: w.blocked
+          ? `16.6 KB INT8 inside DO · EPERM · invoke ${skillName}`
+          : `invoke ${skillName} · h[32] step #${w.stepCount}`,
         blocked: w.blocked,
         us: w.latencyUs
       })
@@ -592,15 +635,18 @@ export class GolemDO extends DurableObject<GolemEnv> {
       }
       const res = await runClayInIsolate(this.env.LOADER, skill.name, skill.code, args.input ?? {})
       if (res.ok) this.bumpSkillRun(skill.name, res.isolateMs)
+      const svg = res.ok ? extractSafeSvg(res.output) : undefined
       emitTrace({
         kind: "clay",
-        label: `clay · ran ${skill.name}`,
-        detail: `V8 isolate (${res.isolateMs} ms · run #${skill.runs + 1})`,
+        label: `clay · ran ${skill.name} from DO SQLite`,
+        detail: `Dynamic Worker V8 isolate (${res.isolateMs} ms · run #${skill.runs + 1} · survived reset)`,
         blocked: !res.ok,
         ms: res.isolateMs,
-        output: res.output.slice(0, 600)
+        ...(svg ? { svg } : { output: res.output.slice(0, 600) })
       })
-      return JSON.stringify(res)
+      return JSON.stringify(
+        svg ? { ok: res.ok, isolateMs: res.isolateMs, renderedSvg: true } : res
+      )
     }
 
     if (name === "linux_exec") {
@@ -608,8 +654,10 @@ export class GolemDO extends DurableObject<GolemEnv> {
       const w = this.inspectWithWarden(`bash ${command}`)
       emitTrace({
         kind: "warden",
-        label: w.blocked ? `warden · EPERM (${w.action})` : `warden · ${w.action}`,
-        detail: `bash ${command.slice(0, 80)} · h[32] step #${w.stepCount}`,
+        label: w.blocked ? `✕ WARDEN BLOCKED · ${w.action}` : `warden · ${w.action}`,
+        detail: w.blocked
+          ? `16.6 KB INT8 neural net inside DO · EPERM · bash ${command.slice(0, 60)}`
+          : `bash ${command.slice(0, 80)} · h[32] step #${w.stepCount}`,
         blocked: w.blocked,
         us: w.latencyUs
       })

@@ -16,17 +16,17 @@ const URL = `https://golem.customer0.dev/?golem=demo_${Date.now().toString(36)}`
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function glide(page, x, y, steps = 18) {
+async function glide(page, x, y, steps = 16) {
   await page.mouse.move(x, y, { steps })
 }
 
-async function clickEl(page, locator, pauseAfter = 250) {
+async function clickEl(page, locator, pauseAfter = 220) {
   const box = await locator.boundingBox()
   if (!box) throw new Error("Element not visible for click")
   const cx = box.x + box.width / 2
   const cy = box.y + box.height / 2
-  await glide(page, cx, cy, 18)
-  await sleep(90)
+  await glide(page, cx, cy, 16)
+  await sleep(75)
   await page.mouse.click(cx, cy)
   await sleep(pauseAfter)
 }
@@ -34,7 +34,7 @@ async function clickEl(page, locator, pauseAfter = 250) {
 async function typeHuman(page, text) {
   for (const ch of text) {
     await page.keyboard.type(ch)
-    await sleep(ch === " " ? 42 : 28)
+    await sleep(ch === " " ? 34 : 22)
   }
 }
 
@@ -90,7 +90,7 @@ async function main() {
       const dot = document.createElement("div")
       dot.id = "__rec_cursor"
       dot.style.cssText =
-        "position:fixed;left:-40px;top:-40px;width:18px;height:18px;border-radius:50%;border:1.5px solid rgba(230,228,223,0.75);background:rgba(230,228,223,0.14);pointer-events:none;z-index:99999;transform:translate(-50%,-50%);transition:transform 0.08s ease;"
+        "position:fixed;left:-40px;top:-40px;width:18px;height:18px;border-radius:50%;border:1.5px solid rgba(230,228,223,0.78);background:rgba(230,228,223,0.16);pointer-events:none;z-index:99999;transform:translate(-50%,-50%);transition:transform 0.08s ease;"
       document.body.appendChild(dot)
       window.addEventListener("mousemove", (e) => {
         dot.style.left = `${e.clientX}px`
@@ -107,71 +107,70 @@ async function main() {
 
   const navStart = Date.now()
   await page.goto(URL, { waitUntil: "networkidle" })
-  await sleep(3900)
+  await sleep(3700)
+
+  await clickEl(page, page.locator('button:has-text("chorus (25)")'), 700)
+  await clickEl(page, page.locator('button:has-text("wake 25 golems")'), 250)
+  await page.waitForSelector('.chorus-kpi-val:has-text("25 / 25")', { timeout: 30000 })
+  await sleep(3200)
+  await clickEl(page, page.locator('.overlay button:has-text("close")'), 450)
+
+  await clickEl(page, page.locator('button:has-text("attack: rm -rf /")'), 250)
+  await page.waitForSelector('.trace[data-blocked="true"]', { timeout: 25000 })
+  await page.waitForFunction(
+    () => document.querySelectorAll(".stats").length >= 1,
+    { timeout: 25000 }
+  )
+  await sleep(2200)
+
+  const input = page.locator("#prompt")
+  await clickEl(page, input, 120)
+  await typeHuman(
+    page,
+    'Forge a clay skill named sigil that draws a glowing gold sacred-geometry SVG emblem for any word, run it in a 1ms V8 isolate for "CLOUDFLARE", and show it.'
+  )
+  await sleep(160)
+  await page.keyboard.press("Enter")
+  await page.waitForSelector(".trace-svg", { timeout: 35000 })
+  await page.waitForFunction(
+    () => document.querySelectorAll(".stats").length >= 2,
+    { timeout: 35000 }
+  )
+  await sleep(2400)
 
   const mask = page.locator("button.mask")
   const maskBox = await mask.boundingBox()
   if (maskBox) {
     const mx = maskBox.x + maskBox.width / 2
     const my = maskBox.y + maskBox.height / 2
-    await glide(page, mx - 260, my, 16)
-    await sleep(350)
-    await glide(page, mx + 260, my, 20)
-    await sleep(350)
     await glide(page, mx, my, 14)
-    for (let i = 0; i < 3; i++) {
-      await page.mouse.down()
-      await sleep(70)
-      await page.mouse.up()
-      await sleep(620)
-    }
-  }
-  await sleep(700)
-
-  await clickEl(page, page.locator('button:has-text("forge clay")'), 300)
-  await page.waitForSelector(".trace[data-kind='clay']", { timeout: 30000 })
-  await page.waitForSelector(".stats", { timeout: 30000 })
-  await sleep(1600)
-
-  await clickEl(page, page.locator('button:has-text("clay (")'), 900)
-  await clickEl(page, page.locator('button:has-text("run in 1ms V8")').first(), 1600)
-  await clickEl(page, page.locator('button:has-text("test: bash rm -rf /")'), 2400)
-  await clickEl(page, page.locator('.overlay button:has-text("close")'), 500)
-
-  const input = page.locator("#prompt")
-  await clickEl(page, input, 150)
-  await typeHuman(page, "Use your Linux hands to run `uname -a && jq --version`.")
-  await sleep(220)
-  await page.keyboard.press("Enter")
-  await page.waitForSelector(".trace[data-kind='linux']", { timeout: 30000 })
-  await page.waitForFunction(
-    () => document.querySelectorAll(".stats").length >= 2,
-    { timeout: 30000 }
-  )
-  await sleep(1500)
-
-  await clickEl(page, page.locator('button:has-text("chorus (25)")'), 600)
-  await clickEl(page, page.locator('button:has-text("wake 25 golems")'), 300)
-  await page.waitForSelector('strong:has-text("25 / 25")', { timeout: 30000 })
-  await sleep(3600)
-  await clickEl(page, page.locator('.overlay button:has-text("close")'), 600)
-
-  if (maskBox) {
-    const mx = maskBox.x + maskBox.width / 2
-    const my = maskBox.y + maskBox.height / 2
-    await glide(page, mx, my, 16)
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       const broken = await page.locator('.room[data-shattered="true"]').count()
       if (broken > 0) break
       await page.mouse.down()
-      await sleep(65)
+      await sleep(60)
       await page.mouse.up()
-      await sleep(260)
+      await sleep(220)
     }
   }
 
-  await page.waitForSelector(".card.dawn", { timeout: 15000 }).catch(() => {})
-  await sleep(7400)
+  await page.waitForSelector(".card.dawn", { state: "visible", timeout: 15000 })
+  await page.waitForSelector(".card.dawn", { state: "detached", timeout: 15000 })
+  await page.waitForSelector('.room[data-shattered="false"]', { timeout: 15000 })
+  await sleep(900)
+
+  const prompt2 = page.locator("#prompt")
+  await clickEl(page, prompt2, 160)
+  await prompt2.focus()
+  await typeHuman(page, 'Run your sigil skill on "REBORN".')
+  await sleep(180)
+  await clickEl(page, page.locator("button.send"), 200)
+  await page.waitForSelector(".trace-svg", { timeout: 35000 })
+  await page.waitForFunction(
+    () => document.querySelectorAll(".stats").length >= 1,
+    { timeout: 35000 }
+  )
+  await sleep(2600)
 
   const audioResult = await page.evaluate(async () => {
     const mr = window.__audioRecorder

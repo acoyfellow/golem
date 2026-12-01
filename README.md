@@ -6,7 +6,7 @@
 
 <p align="center">A golem on Cloudflare: SQLite Durable Object, Workers AI GPU, 1ms Dynamic Worker clay, 16.6 KB INT8 Sundog Warden, and Spore Linux.</p>
 
-Forked from [`eersnington/rivet-golem`](https://github.com/eersnington/rivet-golem) — keeping the eerie dark room, pointer-tracking eyes, shatter physics, sound design, and Effect UI, while replacing the single-node 2 GB CPU actor bottleneck with a Cloudflare-native architecture that separates stateful actors from shared edge GPUs.
+Forked from [`eersnington/rivet-golem`](https://github.com/eersnington/rivet-golem) — built on Sree's wonderful dark room, pointer-tracking clay eyes, shatter physics, modal sound design, and Effect UI, exploring what changes when generative inference runs on shared edge GPUs while state, a 16.6 KB neural guardrail, and V8 isolates live inside Durable Objects.
 
 **Live:** [golem.customer0.dev](https://golem.customer0.dev)
 

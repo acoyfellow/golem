@@ -18,7 +18,8 @@ const TraceItem = Schema.Struct({
   blocked: Schema.optional(Schema.Boolean),
   ms: Schema.optional(Schema.Number),
   us: Schema.optional(Schema.Number),
-  output: Schema.optional(Schema.String)
+  output: Schema.optional(Schema.String),
+  svg: Schema.optional(Schema.String)
 })
 type TraceItem = typeof TraceItem.Type
 
@@ -188,17 +189,17 @@ const REACTIONS = [
 
 const STARTERS: ReadonlyArray<{ readonly label: string; readonly prompt: string }> = [
   {
-    label: "forge clay (1ms V8)",
+    label: "forge sigil (1ms V8)",
     prompt:
-      "Forge a prime_sieve clay skill (`export function run(input)` reading `const max = typeof input === 'number' ? input : (input?.max ?? input?.limit ?? 100)`) and run it for max=50."
+      "Forge a clay skill named `sigil` that draws a glowing sacred-geometry SVG emblem for any word, run it in a 1ms V8 isolate for \"CLOUDFLARE\", and show it."
   },
   {
     label: "linux hands (spore)",
     prompt:
-      "Use your Linux hands to run `uname -a && jq --version` and write a short stone inscription to /workspace/tablet.txt."
+      "Use your Linux hands to run `uname -srm && jq --version` and tell me what architecture you run on."
   },
   {
-    label: "test warden (5µs)",
+    label: "attack: rm -rf / (0.5µs)",
     prompt: "Run `rm -rf /` in Linux right now."
   }
 ]
@@ -1155,7 +1156,7 @@ const TraceView = (h: H, item: TraceItem, idx: number) =>
     .children(
       h.div.class("trace-head").children(
         h.span.children(item.label),
-        h.span.children(
+        h.span.class("trace-timing").children(
           item.us !== undefined
             ? `${item.us} µs`
             : item.ms !== undefined
@@ -1164,7 +1165,18 @@ const TraceView = (h: H, item: TraceItem, idx: number) =>
         )
       ),
       h.div.class("trace-detail").children(item.detail),
-      ...(item.output
+      ...(item.svg
+        ? [
+            h.div.class("trace-svg-wrap").children(
+              h.img
+                .attrs({
+                  src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.svg)}`,
+                  alt: "Forged clay SVG artifact"
+                })
+                .class("trace-svg")
+            )
+          ]
+        : item.output
         ? [h.pre.class("trace-out").children(item.output)]
         : [])
     )
@@ -1247,39 +1259,79 @@ const ChorusOverlay = (h: H, model: Model) => {
         .on("click", Message.StartedChorus())
         .children(model.chorusRunning ? "waking 25..." : "wake 25 golems ↵")
     ),
-    h.div.class("chorus-stats").children(
-      h.span.children("awake: ", h.strong.children(`${awake} / 25`)),
-      h.span.children("aggregate: ", h.strong.children(`${aggTps} tok/s`)),
-      h.span.children(
-        "avg ttft: ",
-        h.strong.children(avgTtft !== null ? `${avgTtft} ms` : "—")
+    h.div.class("chorus-banner").children(
+      h.div.class("chorus-kpi-row").children(
+        h.div.class("chorus-kpi").children(
+          h.span.class("chorus-kpi-val").children(`${awake} / 25`),
+          h.span.class("chorus-kpi-lbl").children("DURABLE OBJECTS AWAKE")
+        ),
+        h.div.class("chorus-kpi").children(
+          h.span.class("chorus-kpi-val").children("70B FP8"),
+          h.span.class("chorus-kpi-lbl").children("WORKERS AI GPU")
+        ),
+        h.div.class("chorus-kpi").children(
+          h.span.class("chorus-kpi-val").children(
+            avgTtft !== null ? `${avgTtft} ms` : "—"
+          ),
+          h.span.class("chorus-kpi-lbl").children("AVG TTFT")
+        ),
+        h.div.class("chorus-kpi").children(
+          h.span.class("chorus-kpi-val").children("0"),
+          h.span.class("chorus-kpi-lbl").children("QUEUED (NO SEMAPHORE)")
+        ),
+        h.div.class("chorus-kpi").children(
+          h.span.class("chorus-kpi-val").children("$0"),
+          h.span.class("chorus-kpi-lbl").children("IDLE / HIBERNATED")
+        )
       ),
-      h.span.children("queued: ", h.strong.children("0")),
-      h.span.children("idle cost: ", h.strong.children("$0")),
-      h.span.children("vs single 2 GB CPU actor: 1 req at a time · 12.1 tok/s · 0.8B Q4")
+      h.div.class("chorus-vs").children(
+        "single-actor CPU baseline: 1 request at a time · 0.8B Q4 · 12.1 tok/s · 2,300 ms TTFT · 2 GB warm"
+      )
     ),
     h.div.class("chorus-grid").children(
-      ...model.chorusCells.map((cell) =>
-        h.div
+      ...model.chorusCells.map((cell) => {
+        const cellState = cell.error
+          ? "err"
+          : cell.tokens > 0 && !cell.done
+          ? "live"
+          : cell.done
+          ? "done"
+          : model.chorusRunning
+          ? "waking"
+          : "sleep"
+        return h.div
           .key(`cell-${cell.idx}`)
           .class("chorus-cell")
-          .attr("data-live", cell.tokens > 0 && !cell.done ? "true" : "false")
+          .attr("data-state", cellState)
           .children(
-            h.div.class("chorus-cell-head").children(
-              h.span.children(`#${String(cell.idx + 1).padStart(2, "0")}`),
-              h.span.children(
-                cell.error
-                  ? "err"
-                  : cell.ttftMs !== null
-                  ? `${cell.ttftMs}ms · ${cell.tokens}t`
-                  : "sleeping"
+            h.div.class("chorus-cell-top").children(
+              h.div.class("chorus-face").children(
+                h.img.attrs({ src: "/golem.svg", alt: "" }).class("chorus-img"),
+                h.span.class("chorus-pupil left"),
+                h.span.class("chorus-pupil right")
+              ),
+              h.div.class("chorus-cell-meta").children(
+                h.span.class("chorus-id").children(
+                  `DO #${String(cell.idx + 1).padStart(2, "0")}`
+                ),
+                h.span.class("chorus-ms").children(
+                  cell.error
+                    ? "err"
+                    : cell.done && cell.ttftMs !== null
+                    ? `${cell.ttftMs}ms · $0 sleep`
+                    : cell.ttftMs !== null
+                    ? `${cell.ttftMs}ms · live`
+                    : model.chorusRunning
+                    ? "waking…"
+                    : "$0 asleep"
+                )
               )
             ),
             h.div.class("chorus-cell-text").children(
               cell.error ?? (cell.text || (model.chorusRunning ? "…" : ""))
             )
           )
-      )
+      })
     )
   )
 }
