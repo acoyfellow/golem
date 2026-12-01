@@ -193,15 +193,15 @@ img { -webkit-user-drag: none; user-select: none; }
 .chorus-cell-head { display: flex; justify-content: space-between; font-size: 10px; color: var(--faint); }
 .chorus-cell-text { color: var(--fg); font: 13.5px/1.4 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.drawer-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding-top: 16px; }
-@media (max-width: 820px) { .drawer-body { grid-template-columns: 1fr; } }
-.drawer-col { display: flex; flex-direction: column; gap: 12px; }
+.drawer-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding-top: 16px; }
+@media (max-width: 820px) { .drawer-body { grid-template-columns: minmax(0, 1fr); } }
+.drawer-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .drawer-sec-title { color: var(--fg); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
-.skill-card { border: 1px solid var(--line); background: rgb(230 228 223 / 0.02); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.skill-card { border: 1px solid var(--line); background: rgb(230 228 223 / 0.02); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .skill-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .skill-name { color: var(--fg); font-size: 12.5px; }
 .skill-meta { color: var(--faint); font-size: 11px; }
-.skill-code { margin: 0; padding: 8px; background: rgb(0 0 0 / 0.4); color: var(--muted); font-size: 11px; overflow-x: auto; max-height: 150px; white-space: pre; }
+.skill-code { margin: 0; padding: 8px; background: rgb(0 0 0 / 0.4); color: var(--muted); font-size: 11px; overflow-x: auto; max-height: 180px; max-width: 100%; white-space: pre-wrap; word-break: break-word; }
 .warden-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
 .warden-row[data-blocked="true"] { color: var(--danger); }
 

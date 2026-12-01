@@ -190,7 +190,7 @@ const STARTERS: ReadonlyArray<{ readonly label: string; readonly prompt: string 
   {
     label: "forge clay (1ms V8)",
     prompt:
-      "Forge a prime_sieve clay skill in a 1ms V8 isolate and find all primes under 100."
+      "Forge a prime_sieve clay skill (`export function run(input)` reading `const max = typeof input === 'number' ? input : (input?.max ?? input?.limit ?? 100)`) and run it for max=50."
   },
   {
     label: "linux hands (spore)",
@@ -522,7 +522,7 @@ const RunClaySkill = Command.make(
       const res = await fetch(`/api/clay/run?golem=${encodeURIComponent(golemId)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, input: { max: 50, n: 10 } })
+        body: JSON.stringify({ name, input: { max: 50, limit: 50, n: 50 } })
       })
       const data = (await res.json()) as {
         readonly ok?: boolean
