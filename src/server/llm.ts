@@ -6,7 +6,7 @@ import { Data, Effect, Queue, Semaphore, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type ChatHistoryItem, type ChatModelFunctions, LlamaChat } from "node-llama-cpp";
 import { Model } from "./model.ts";
-import { ChatCompletionRequest, encoder, modelsBody, type Result, toChatHistory, toFunctions, toServerSentEvents } from "./openai.ts";
+import { ChatCompletionRequest, type Completion, encoder, modelsBody, toChatHistory, toFunctions, toServerSentEvents } from "./openai.ts";
 
 class GenerationError extends Data.TaggedError("GenerationError")<{ readonly cause: unknown }> {}
 class Busy extends Data.TaggedError("Busy")<{ readonly message: string }> {}
@@ -70,7 +70,8 @@ export const LlmLive = Llm.toLayer(
 		/**
 		 * Keeps the evaluated tokens when the new prompt extends them, so an agent that resends its
 		 * growing conversation only pays for the new part. Anything else starts over, because
-		 * recurrent state cannot rewind to a shared prefix. Returns how many prompt tokens are left to read.
+		 * recurrent state cannot rewind to a shared prefix. Returns the prompt's length in tokens, and how
+		 * many of those are left to read.
 		 */
 		const prepareSequence = async (history: ChatHistoryItem[], functions: ChatModelFunctions | undefined) => {
 			const { contextText } = chat.chatWrapper.generateContextState({
@@ -80,9 +81,9 @@ export const LlmLive = Llm.toLayer(
 			});
 			const next = contextText.tokenize(model.weights.tokenizer);
 			const current = chat.sequence.contextTokens;
-			if (current.length <= next.length && current.every((token, i) => token === next[i])) return next.length - current.length;
+			if (current.length <= next.length && current.every((token, i) => token === next[i])) return { total: next.length, unread: next.length - current.length };
 			await chat.sequence.clearHistory();
-			return next.length;
+			return { total: next.length, unread: next.length };
 		};
 
 		/** Admits a request: refused when too many are pending, dropped after the deadline. */
@@ -111,25 +112,39 @@ export const LlmLive = Llm.toLayer(
 			};
 
 			const run = Effect.gen(function* () {
-				const promptTokens = yield* Effect.promise(() => prepareSequence(history, functions));
-				if (promptTokens > model.maxPromptTokens) {
+				const prompt = yield* Effect.promise(() => prepareSequence(history, functions));
+				if (prompt.unread > model.maxPromptTokens) {
 					return yield* new PromptTooLong({
-						message: `The prompt needs ${promptTokens} new tokens; this node reads at most ${model.maxPromptTokens} per request.`,
+						message: `The prompt needs ${prompt.unread} new tokens; this node reads at most ${model.maxPromptTokens} per request.`,
 					});
 				}
 				return yield* untilSettled(
-					async (signal): Promise<Result> =>
+					async (signal): Promise<Completion> =>
 						chat
 							.generateResponse(history, {
 								functions,
 								documentFunctionParams: true,
 								maxTokens: request.max_completion_tokens ?? request.max_tokens ?? model.maxTokens,
-								temperature: request.temperature ?? 0,
+								// Qwen3.5's recommended non-thinking text sampling (model card). Greedy decoding
+								// makes a model this small repeat itself until max_tokens.
+								temperature: request.temperature ?? 1,
+								topP: request.top_p ?? 1,
+								topK: 20,
+								repeatPenalty: {
+									penalty: 1,
+									presencePenalty: request.presence_penalty ?? 2,
+									frequencyPenalty: request.frequency_penalty ?? 0,
+								},
 								budgets: { thoughtTokens: 0 },
 								onTextChunk,
 								signal,
 							})
-							.then((result) => ({ ...result, response: result.response.trimStart() })),
+							.then((result) => ({
+								...result,
+								response: result.response.trimStart(),
+								// The sequence grew by what it wrote.
+								usage: { prompt_tokens: prompt.total, completion_tokens: Math.max(0, chat.sequence.contextTokens.length - prompt.total) },
+							})),
 				);
 			});
 			return admit(lock.withPermit(run));

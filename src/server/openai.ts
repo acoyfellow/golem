@@ -45,6 +45,9 @@ export const ChatCompletionRequest = Schema.Struct({
 	max_tokens: Schema.optional(Schema.Int),
 	max_completion_tokens: Schema.optional(Schema.Int),
 	temperature: Schema.optional(Schema.Number),
+	top_p: Schema.optional(Schema.Number),
+	presence_penalty: Schema.optional(Schema.Number),
+	frequency_penalty: Schema.optional(Schema.Number),
 });
 export type ChatCompletionRequest = typeof ChatCompletionRequest.Type;
 
@@ -161,6 +164,10 @@ function toGrammar(input: unknown): GbnfJsonSchema {
 // RESPONSE
 
 export type Result = LlamaChatResponse<ChatModelFunctions>;
+/** A finished reply with the tokens it used: the whole prompt it was given, and what it wrote. */
+export type Completion = Result & { readonly usage: { readonly prompt_tokens: number; readonly completion_tokens: number } };
+
+const usageOf = (completion: Completion) => ({ ...completion.usage, total_tokens: completion.usage.prompt_tokens + completion.usage.completion_tokens });
 type FinishReason = "stop" | "length" | "tool_calls";
 
 /** Drops the nulls that stand for optional parameters the model left out. */
@@ -192,15 +199,16 @@ export function encoder(model: string) {
 	return {
 		start: chunk({ role: "assistant", content: "" }),
 		text: (content: string) => chunk({ content }),
-		end: (result: Result) => {
+		end: (result: Completion) => {
 			const calls = toolCalls(result);
-			const done = chunk({}, finishReason(result));
+			// The last chunk carries the usage, as OpenAI's does when a client asks for it.
+			const done = { ...chunk({}, finishReason(result)), usage: usageOf(result) };
 			return calls.length > 0 ? [chunk({ tool_calls: calls }), done] : [done];
 		},
-		body: (result: Result) => {
+		body: (result: Completion) => {
 			const calls = toolCalls(result);
 			const message = { role: "assistant", content: result.response, ...(calls.length > 0 && { tool_calls: calls }) };
-			return { ...head, object: "chat.completion", choices: [{ index: 0, message, finish_reason: finishReason(result) }] };
+			return { ...head, object: "chat.completion", choices: [{ index: 0, message, finish_reason: finishReason(result) }], usage: usageOf(result) };
 		},
 	};
 }
