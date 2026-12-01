@@ -1,0 +1,49 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "golem",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-09-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/health", "/token", "/v1/*", "/api/*"]
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "worker_loaders": [
+    {
+      "binding": "LOADER"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "GOLEM",
+        "class_name": "GolemDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["GolemDO"]
+    }
+  ],
+  "rules": [
+    {
+      "type": "Data",
+      "globs": ["**/*.bin"],
+      "fallthrough": false
+    }
+  ],
+  "vars": {
+    "MODEL_ID": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "MODEL_NAME": "Llama 3.3 70B FP8 (Workers AI)",
+    "SPORE_URL": "https://spore.customer0.dev"
+  }
+}

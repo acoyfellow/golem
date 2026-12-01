@@ -1,0 +1,43 @@
+{
+  "schema": "guardrail.deploy-receipt.v0",
+  "timestamp": "2026-12-01T17:02:50.867Z",
+  "command": [
+    "guardrail",
+    "receipt",
+    "./.guardrail-staged.47285.wrangler.jsonc"
+  ],
+  "configPath": "./.guardrail-staged.47285.wrangler.jsonc",
+  "git": {
+    "sha": "db15240f360e5b6fc638f3036d62d92f7fcb9410",
+    "dirty": true,
+    "remote": "https://github.com/acoyfellow/golem.git"
+  },
+  "decision": {
+    "allowed": true,
+    "findings": []
+  },
+  "exposure": {
+    "isPublic": false,
+    "surface": "no public surface",
+    "reason": "",
+    "criticalMessage": "",
+    "routes": [],
+    "workersDev": false
+  },
+  "bindings": [
+    {
+      "type": "ai",
+      "name": "AI"
+    },
+    {
+      "type": "durable_object_namespace",
+      "name": "GOLEM"
+    }
+  ],
+  "auth": {
+    "detected": false,
+    "partial": false,
+    "patterns": [],
+    "source": "/Users/jcoeyman/cloudflare/golem/worker/index.ts"
+  }
+}

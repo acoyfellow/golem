@@ -1,35 +1,31 @@
 {
-  "name": "rivet-golem",
+  "name": "golem",
   "private": true,
   "type": "module",
-  "description": "A language model that lives inside a Rivet Actor.",
+  "description": "A golem on Cloudflare: SQLite Durable Object, Workers AI GPU, 1ms Dynamic Worker clay, 16.6 KB INT8 Sundog Warden, and Spore WASM Linux.",
   "license": "MIT",
   "engines": {
-    "node": ">=24"
+    "node": ">=22"
   },
   "scripts": {
-    "dev": "node --env-file=.env src/server/main.ts",
+    "dev": "wrangler dev --port 8796 --ip 127.0.0.1",
     "dev:web": "vite --config src/web/vite.config.ts",
     "build": "vite build --config src/web/vite.config.ts",
-    "golem": "node src/cli.ts",
-    "check": "tsc",
-    "cloud:deploy": "rivet deploy --yes"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
+    "test": "vitest run",
+    "golem": "node src/cli.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.7",
-    "@rivetkit/effect": "3.1.2-rc.9",
-    "effect": "4.1.7",
-    "libfx": "0.0.18",
-    "node-llama-cpp": "3.22.4",
-    "rivetkit": "3.1.2-rc.9"
+    "effect": "4.1.7"
   },
   "devDependencies": {
     "@chenglou/pretext": "1.0.0",
-    "@effect/platform-browser": "4.1.7",
+    "@cloudflare/workers-types": "latest",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@87a704b",
-    "@rivetkit/cli": "3.1.2-rc.9",
     "@types/node": "^24.19.4",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0"
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0",
+    "vitest": "^4.0.0",
+    "wrangler": "^4.54.0"
   }
 }

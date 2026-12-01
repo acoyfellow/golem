@@ -14,3 +14,6 @@ experiments/cf4b/llama.cpp/
 experiments/cf4b/*.gguf
 experiments/cf4b/calibration.txt
 dist/
+.wrangler/
+deploy/customer0.conf
+wrangler.deploy.local.jsonc
